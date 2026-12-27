@@ -145,6 +145,10 @@ body,button,input{font-family:var(--sf)}
 #snap svg{display:none}
 #snap{border-start-end-radius:0;border-end-end-radius:0;margin-inline-end:-7px}
 #freeze{border-start-start-radius:0;border-end-start-radius:0;background:var(--raised);color:var(--fg)}
+#hit{flex:1;min-width:0;min-height:48px;border:2px solid var(--y);border-radius:18px;background:#fff;color:#111;font:800 1.2rem "JetBrains Mono",monospace;direction:ltr;overflow-wrap:anywhere}
+#camMsg:empty:has(+#hit:not([hidden])){display:none}
+#snap,#freeze{flex:1 1 0;min-width:0;padding:0 4px;white-space:nowrap;font-size:1rem;background:#cd102fbf;color:#fff}
+#freeze{border-inline-start:1px solid #ffffff80}
 </style>
 </head>
 <body>
@@ -180,6 +184,7 @@ body,button,input{font-family:var(--sf)}
 <div class="top">
 <button id="close" type="button" aria-label="اقفل الكاميرا"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 <p id="camMsg" aria-live="polite"></p>
+<button id="hit" type="button" hidden></button>
 </div>
 <div id="lensbar" hidden>
 <div id="zooms" role="group" aria-label="الزوم" style="display:contents"></div>
@@ -515,12 +520,12 @@ async function run(source,boxed){
     }
     const secs=((Date.now()-t0)/1000).toFixed(1);
     if(!r){$('msg').textContent='معرفتش والله يا أخويا';restore();return}
-    if(boxed)stop();
-    cur=r.chars;gl=r.gl;show();
+        cur=r.chars;gl=r.gl;show();
     $('txt').value=r.text||cur.map(c=>c.opts[0]).join('');
     $('ok').hidden=!cur.length;
     draw();$('msg').textContent='';
     remember();
+    if(boxed&&stream)offer();
   }catch(err){restore();$('msg').textContent='معرفتش والله يا أخويا';console.warn(err)}
   finally{setLoading(false)}
 }
@@ -536,6 +541,7 @@ let focus=[],zoom=1,backs=[];
 const HI={width:{ideal:3840},height:{ideal:2160}};
 const HOME_MSG=$('msg').textContent;
 function stop(){
+  $('hit').hidden=true;
   $('freeze').textContent='ثبتها';
   session++;torch=false;
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
@@ -589,7 +595,7 @@ async function autoScan(mine){
       const part=n++%2?.6:1,w=v.videoWidth*part,h=v.videoHeight*part,k=Math.min(1,1280/Math.max(w,h));
       c.width=w*k;c.height=h*k;g.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,c.width,c.height);
       let t;try{t=pick(await scan(c))}catch(e){}
-      if(t&&mine===session&&!busy){stop();navigator.vibrate&&navigator.vibrate(80);found(asResult(t));return}
+      if(t&&mine===session&&!busy&&!v.paused&&($('hit').hidden||$('hit').dataset.t!==t)){navigator.vibrate&&navigator.vibrate(80);found(asResult(t));offer()}
     }
     await new Promise(r=>setTimeout(r,90));
   }
@@ -614,6 +620,8 @@ $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
 const near=(a,b)=>a.length===b.length&&[...a].filter((ch,i)=>ch!==b[i]).length<=2;
 const sync=()=>{const e=entry();if(!e.t||!e.safe)return;if(hist[at]&&near(hist[at].t,e.t)){hist[at]=e;saveHist()}else remember()};
 for(const [id,ev] of [['ok','click'],['chars','click'],['txt','change']])$(id).addEventListener(ev,sync);
+function offer(){const b=$('hit');b.textContent=b.dataset.t=$('txt').value;b.hidden=!b.textContent}
+$('hit').onclick=()=>stop();
 function found(r){
   cur=r.chars;gl=null;show();$('txt').value=r.text;draw();$('ok').hidden=true;
   $('msg').textContent='';remember();
@@ -658,10 +666,10 @@ new MutationObserver(()=>$('camMsg').textContent=$('msg').textContent).observe($
 $('freeze').onclick=()=>{
   const v=$('vid');if(busy||!v.videoWidth)return;
   if(v.paused){v.play();$('freeze').textContent='ثبتها';$('msg').textContent=''}
-  else{v.pause();$('freeze').textContent='فكها'}
+  else{v.pause();$('freeze').textContent='فكها';$('snap').onclick()}
 };
 $('snap').onclick=async()=>{
-  const v=$('vid');if(busy||!v.videoWidth)return;busy=true;
+  const v=$('vid');if(busy||!v.videoWidth)return;busy=true;$('hit').hidden=true;
   // نحوّل مكان المربع على الشاشة لمكانه في صورة الكاميرا
   const r=v.getBoundingClientRect(),f=$('frame').getBoundingClientRect();
   const k=Math.min(r.width/v.videoWidth,r.height/v.videoHeight);
