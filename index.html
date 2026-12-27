@@ -140,6 +140,11 @@ body,button,input{font-family:var(--sf)}
 .salah{font:700 1.5rem/1.7 "Aref Ruqaa",serif;color:var(--fg)}
 .salah span{font-size:1.1rem;color:var(--muted)}
 .ch,#txt{font-family:"JetBrains Mono",monospace}
+#camMsg:empty{visibility:hidden}
+#snap[hidden]+#freeze{display:none}
+#snap svg{display:none}
+#snap{border-start-end-radius:0;border-end-end-radius:0;margin-inline-end:-7px}
+#freeze{border-start-start-radius:0;border-end-start-radius:0;background:var(--raised);color:var(--fg)}
 </style>
 </head>
 <body>
@@ -183,6 +188,7 @@ body,button,input{font-family:var(--sf)}
 <div id="cam-dock" class="dock">
 <label class="side" for="gal"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>المعرض</label>
 <button id="snap" type="button" class="main" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg>جاي أهو...</button>
+<button id="freeze" type="button" class="main">ثبتها</button>
 <div class="slot"><button id="torch" type="button" class="side" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></svg>الفلاش</button></div>
 </div>
 </div>
@@ -496,7 +502,7 @@ $('ok').onclick=()=>{
 };
 async function run(source,boxed){
   cur=[];gl=null;show();$('txt').value='';draw();$('ok').hidden=true;
-  $('paper').hidden=true;$('msg').textContent='بقرأ…';setLoading(true);
+  $('paper').hidden=true;$('msg').textContent='قرّب بس شوية كده 🔍';setLoading(true);
   const t0=Date.now();
   try{
     const img=await source();
@@ -508,14 +514,14 @@ async function run(source,boxed){
       if(!r){const l=await readLocation(img,w,mk);if(l&&l.chars)r=l;else if(l)partial=l.partial}
     }
     const secs=((Date.now()-t0)/1000).toFixed(1);
-    if(!r){$('msg').textContent=(partial?'قريت '+partial+' بس. ':'ما لقيتش كود. ')+'قرّب وصوّر تاني، أو اكتبه. ('+secs+' ثانية)';restore();return}
+    if(!r){$('msg').textContent='معرفتش والله يا أخويا';restore();return}
     if(boxed)stop();
     cur=r.chars;gl=r.gl;show();
     $('txt').value=r.text||cur.map(c=>c.opts[0]).join('');
     $('ok').hidden=!cur.length;
     draw();$('msg').textContent='';
     remember();
-  }catch(err){restore();$('msg').textContent='القراية ما نجحتش: '+(err.message||err)}
+  }catch(err){restore();$('msg').textContent='معرفتش والله يا أخويا';console.warn(err)}
   finally{setLoading(false)}
 }
 function setLoading(on){document.body.classList.toggle('loading',on);$('snap').disabled=on}
@@ -530,6 +536,7 @@ let focus=[],zoom=1,backs=[];
 const HI={width:{ideal:3840},height:{ideal:2160}};
 const HOME_MSG=$('msg').textContent;
 function stop(){
+  $('freeze').textContent='ثبتها';
   session++;torch=false;
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   $('vid').srcObject=null;
@@ -542,7 +549,7 @@ $('live').onclick=async()=>{
   stop();const mine=session;
   // نفتح شاشة الكاميرا على طول، ولو المستخدم قفلها قبل ما تشتغل نوقف البث
   document.body.classList.add('camera');$('view').hidden=false;
-  $('msg').textContent='بفتح الكاميرا…';
+  $('msg').textContent='بفتحها…';
   try{
     const size={width:{ideal:1920},height:{ideal:1080}},id=pref('camId');
     const open=v=>navigator.mediaDevices.getUserMedia({video:{...v,...size}});
@@ -560,7 +567,7 @@ $('live').onclick=async()=>{
     track.applyConstraints({...HI,advanced:lens}).catch(()=>{});
     if(mine!==session)return;
     $('torch').hidden=!(track.getCapabilities&&track.getCapabilities().torch);
-    $('msg').textContent='وجّه على أي باركود وهيتقري لوحده. للكلام المكتوب دوس "جاي أهو".';
+    $('msg').textContent='';
     autoScan(mine);
     showZooms(track);
     const all=navigator.mediaDevices.enumerateDevices?await navigator.mediaDevices.enumerateDevices():[];
@@ -578,7 +585,7 @@ async function autoScan(mine){
   const c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true});
   while(mine===session){
     const v=$('vid');
-    if(!busy&&v.videoWidth){
+    if(!busy&&!v.paused&&v.videoWidth){
       const part=n++%2?.6:1,w=v.videoWidth*part,h=v.videoHeight*part,k=Math.min(1,1280/Math.max(w,h));
       c.width=w*k;c.height=h*k;g.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,c.width,c.height);
       let t;try{t=pick(await scan(c))}catch(e){}
@@ -647,6 +654,12 @@ $('torch').onclick=async()=>{
 };
 // رسالة الحالة تظهر كمان فوق الكاميرا
 new MutationObserver(()=>$('camMsg').textContent=$('msg').textContent).observe($('msg'),{childList:true,characterData:true,subtree:true});
+// تثبيت الصورة عشان القراية تبقى من لقطة ثابتة
+$('freeze').onclick=()=>{
+  const v=$('vid');if(busy||!v.videoWidth)return;
+  if(v.paused){v.play();$('freeze').textContent='ثبتها';$('msg').textContent=''}
+  else{v.pause();$('freeze').textContent='فكها'}
+};
 $('snap').onclick=async()=>{
   const v=$('vid');if(busy||!v.videoWidth)return;busy=true;
   // نحوّل مكان المربع على الشاشة لمكانه في صورة الكاميرا
