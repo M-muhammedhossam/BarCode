@@ -217,7 +217,7 @@ body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;botto
 </div>
 <div id="cam-dock" class="dock">
 <label class="side" for="gal"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>المعرض</label>
-<button id="snap" type="button" class="main" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg>جاي أهو...</button>
+<button id="snap" type="button" class="main" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg>اسكان</button>
 <button id="freeze" type="button" class="main">ثبتها</button>
 <div class="slot"><button id="torch" type="button" class="side" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></svg>الفلاش</button></div>
 </div>
@@ -563,7 +563,7 @@ async function run(source,boxed){
     $('ok').hidden=!cur.length;
     draw();$('msg').textContent='';
     remember();
-    if(boxed&&stream)offer();
+    if(boxed&&stream)stop();
   }catch(err){
     // القارئ لسه شغال على الصورة القديمة: نقفله ونجهّز واحد جديد
     if(ocr&&workerPromise){workerPromise.then(w=>w.terminate()).catch(()=>{});workerPromise=null;getWorker().catch(()=>{})}
@@ -572,7 +572,7 @@ async function run(source,boxed){
   }
   finally{clearTimeout(timer.id);if(mine===seq){abort=null;document.body.classList.remove('timing');setLoading(false)}}
 }
-function setLoading(on){document.body.classList.toggle('loading',on)}
+function setLoading(on){document.body.classList.toggle('loading',on);$('snap').lastChild.textContent=on?'جاي أهو...':'اسكان'}
 $('cam').onchange=$('gal').onchange=e=>{
   const file=e.target.files[0];e.target.value='';
   if(file)stop();
