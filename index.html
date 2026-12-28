@@ -159,6 +159,7 @@ header{z-index:20}
 #list p{color:var(--muted);text-align:center}
 @keyframes pop{from{opacity:0;transform:scale(.2)}}
 @media (prefers-reduced-motion:reduce){#list{animation:none}}
+body.camera header{visibility:hidden;z-index:auto}
 </style>
 </head>
 <body>
@@ -553,6 +554,7 @@ let focus=[],zoom=1,backs=[];
 const HI={width:{ideal:3840},height:{ideal:2160}};
 const HOME_MSG=$('msg').textContent;
 function stop(){
+  $('msg').textContent='';
   $('hit').hidden=true;$('hit').textContent='';
   $('freeze').textContent='ثبتها';
   session++;torch=false;
@@ -686,7 +688,7 @@ $('swap').onclick=()=>{
   pref('camId',backs[(i+1)%backs.length].deviceId);
   stop();$('live').onclick();
 };
-$('close').onclick=()=>{stop();$('msg').textContent=HOME_MSG};
+$('close').onclick=()=>stop();
 $('torch').onclick=async()=>{
   if(!stream)return;
   const track=stream.getVideoTracks()[0],on=!torch;
