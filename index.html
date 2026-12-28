@@ -148,25 +148,28 @@ body,button,input{font-family:var(--sf)}
 #hit{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 #hit button{min-height:48px;border:0;border-radius:999px;background:var(--y);color:#fff;font:800 1.2rem "JetBrains Mono",monospace;direction:ltr;overflow-wrap:anywhere;box-shadow:0 4px 14px #0007}
 :has(>#hit){align-items:flex-start}
-#camMsg:empty:has(+#hit:not([hidden])){display:none}
 #snap,#freeze{flex:1 1 0;min-width:0;padding:0 4px;white-space:nowrap;font-size:1rem}
 body.camera .dock{background:#2b2e3659}
 header{z-index:20}
 #listBtn{position:absolute;top:10px;right:10px;width:42px;height:42px;padding:0;display:grid;place-items:center;border-radius:50%;border:1px solid #8886;background:var(--raised);color:var(--fg)}
-#list{position:absolute;top:58px;right:10px;width:min(300px,calc(100% - 20px));max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:18px;border:1px solid #8886;background:var(--panel);box-shadow:0 12px 32px #0009;transform-origin:top right;animation:pop .18s ease-out}
-#list button{flex:none;min-height:44px;border:0;border-radius:12px;background:var(--raised);color:var(--fg);font:800 1.05rem "JetBrains Mono",monospace;direction:ltr;overflow-wrap:anywhere}
-#list button[aria-current=true]{background:var(--y);color:#fff}
-#list p{color:var(--muted);text-align:center}
+:is(#list,#camPop){position:absolute;top:58px;right:10px;width:min(300px,calc(100% - 20px));max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:18px;border:1px solid #8886;background:var(--panel);box-shadow:0 12px 32px #0009;transform-origin:top right;animation:pop .18s ease-out}
+:is(#list,#camPop) button{flex:none;min-height:44px;border:0;border-radius:12px;background:var(--raised);color:var(--fg);font:800 1.05rem "JetBrains Mono",monospace;direction:ltr;overflow-wrap:anywhere}
+:is(#list,#camPop) button[aria-current=true]{background:var(--y);color:#fff}
+:is(#list,#camPop) p{color:var(--muted);text-align:center}
 @keyframes pop{from{opacity:0;transform:scale(.2)}}
-@media (prefers-reduced-motion:reduce){#list{animation:none}}
+@media (prefers-reduced-motion:reduce){:is(#list,#camPop){animation:none}}
 body.camera header{visibility:hidden;z-index:auto}
 body.loading #snap::before{content:none}
 #snap{position:relative}
 body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;bottom:10px;height:3px;border-radius:3px;background:linear-gradient(#fff,#fff) right/0 100% no-repeat,#9a9a9aaa;animation:fill 5s linear forwards}
 @keyframes fill{to{background-size:100% 100%}}
 :has(>#hit){flex-wrap:wrap}
-#camMsg:not(:empty)~#hit{order:3;flex-basis:100%}
-#close{margin-inline-start:auto}
+#hit{order:3;flex-basis:100%}
+#camList{order:2;width:48px;height:48px;flex:none;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#2b2e36e0;color:#fff}
+#camPop:is(div){top:58px;right:auto;left:0;transform-origin:top left}
+#hit button.go{animation:fly .45s ease-in forwards}
+@keyframes fly{to{transform:translate(-42vw,-58px) scale(.1);opacity:0}}
+@media (prefers-reduced-motion:reduce){#hit button.go{animation-duration:.01s}}
 </style>
 </head>
 <body>
@@ -205,6 +208,8 @@ body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;botto
 <button id="close" type="button" aria-label="اقفل الكاميرا"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 <p id="camMsg" aria-live="polite"></p>
 <div id="hit" hidden></div>
+<button type="button" id="camList" aria-label="كل الأكواد" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-3M9 3h6v3H9zM8.500 11h7M8.500 14h7M8.500 17h4"/></svg></button>
+<div id="camPop" hidden></div>
 </div>
 <div id="lensbar" hidden>
 <div id="zooms" role="group" aria-label="الزوم" style="display:contents"></div>
@@ -579,6 +584,7 @@ let focus=[],zoom=1,backs=[];
 const HI={width:{ideal:3840},height:{ideal:2160}};
 const HOME_MSG=$('msg').textContent;
 function stop(){
+  shown.clear();closeList();
   if(abort)abort();
   $('msg').textContent='';
   $('hit').hidden=true;$('hit').textContent='';
@@ -636,8 +642,8 @@ async function autoScan(mine){
       c.width=w*k;c.height=h*k;g.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,c.width,c.height);
       let all=[];try{all=await scan(c)}catch(e){}
       for(const raw of all){
-        const t=raw.trim();
-        if(t&&mine===session&&!busy&&!v.paused&&![...$('hit').children].some(b=>b.textContent===t)){navigator.vibrate&&navigator.vibrate(80);found(asResult(t));offer()}
+        const t=raw.replace(/[\x00-\x1f]/g,'').trim();
+        if(t&&mine===session&&!busy&&!v.paused&&!shown.has(t.toUpperCase())){navigator.vibrate&&navigator.vibrate(80);found(asResult(t));offer()}
       }
     }
     await new Promise(r=>setTimeout(r,90));
@@ -665,25 +671,31 @@ const sync=()=>{const e=entry();if(!e.t||!e.safe)return;if(hist[at]&&near(hist[a
 for(const [id,ev] of [['ok','click'],['chars','click'],['txt','change']])$(id).addEventListener(ev,sync);
 // الأكواد بتنزل تحت بعض (آخر 5)، واللي تدوس عليه يتفتح
 // قايمة كل الأكواد المحفوظة، الأحدث فوق
-function closeList(){$('list').hidden=true;$('listBtn').setAttribute('aria-expanded','false')}
-$('listBtn').onclick=()=>{
-  const box=$('list');if(!box.hidden){closeList();return}
+const LISTS=[['list','listBtn'],['camPop','camList']];
+function closeList(){for(const [l,b] of LISTS){$(l).hidden=true;$(b).setAttribute('aria-expanded','false')}}
+for(const [l,btn] of LISTS)$(btn).onclick=()=>{
+  const box=$(l);if(!box.hidden){closeList();return}
   box.textContent='';
   if(!hist.length){const e=document.createElement('p');e.textContent='لسه مفيش أكواد';box.append(e)}
   for(let i=hist.length-1;i>=0;i--){
     const b=document.createElement('button');b.type='button';b.textContent=hist[i].t;b.setAttribute('aria-current',String(i===at));
-    b.onclick=()=>{closeList();if(document.body.classList.contains('loading'))return;at=i;pref('at',at);restore();$('msg').textContent=''};
+    b.onclick=()=>{closeList();if(stream)stop();else if(document.body.classList.contains('loading'))return;at=i;pref('at',at);restore();$('msg').textContent=''};
     box.append(b);
   }
-  box.hidden=false;$('listBtn').setAttribute('aria-expanded','true');
+  box.hidden=false;$(btn).setAttribute('aria-expanded','true');
 };
-document.addEventListener('click',e=>{if(!e.target.closest('#list,#listBtn'))closeList()});
+document.addEventListener('click',e=>{if(!e.target.closest('#list,#listBtn,#camPop,#camList'))closeList()});
+const shown=new Set();
 function offer(){
   const t=$('txt').value,box=$('hit');
-  if(!t||[...box.children].some(b=>b.textContent===t))return;
+  if(!t)return;
+  shown.add(t.toUpperCase());
+  box.textContent='';
   const b=document.createElement('button');b.type='button';b.textContent=t;
   b.onclick=()=>{stop();const i=hist.findIndex(h=>h.t===t);if(i>=0){at=i;pref('at',at);restore()}};
-  box.append(b);if(box.children.length>5)box.firstChild.remove();box.hidden=false;
+  box.append(b);box.hidden=false;
+  setTimeout(()=>b.classList.add('go'),1000);
+  setTimeout(()=>{b.remove();if(!box.children.length)box.hidden=true},1500);
 }
 function found(r){
   cur=r.chars;gl=null;show();$('txt').value=r.text;draw();$('ok').hidden=true;
