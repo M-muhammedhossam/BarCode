@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;700&family=Inter:wght@400;700;800&display=swap">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="app-192.png">
-<link rel="icon" href="app-192.png">
+<link rel="apple-touch-icon" href="app2-192.png">
+<link rel="icon" href="app2-192.png">
 <style>
 :root{color-scheme:dark;--bg:#141519;--panel:#1f2127;--raised:#2b2e36;--fg:#f3f3ef;--muted:#a8abb4;--y:#cd102f;--ink:#fff;
 --sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
@@ -47,7 +47,7 @@ body.loading #loader{display:flex}
 #chars{direction:ltr;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,52px);justify-content:center;gap:3px}
 #chars:empty{display:none}
 .ch{height:52px;min-width:0;padding:0;border:0;border-radius:7px;background:var(--raised);color:var(--fg);font:800 clamp(1.05rem,5.6vw,1.6rem) var(--sf);transition:transform .12s}
-.ch.doubt{background:#ffd21f;color:#17181c}
+
 .ch:active{transform:scale(.92)}
 #paper{background:#fff;margin:0 -6px;border-radius:14px;padding:8px;text-align:center;line-height:0;animation:rise .25s ease-out}
 #paper svg{max-width:100%;height:auto}
@@ -179,6 +179,21 @@ body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;botto
  linear-gradient(315deg,transparent 58px,#e0182d 58px 80px,transparent 80px 94px,#e0182d99 94px 112px,transparent 112px) bottom right/230px 230px no-repeat,
  linear-gradient(90deg,#3a0a10,#121318 22% 78%,#3a0a10);background-attachment:fixed}
 :root:not([data-theme=light]) body:not(.camera) header{background:transparent;border-color:transparent}
+.ch{position:relative}
+.ch.doubt{outline:3px dashed var(--fg);outline-offset:-1px;animation:blink 1s infinite}
+.ch.doubt::after{content:"؟";position:absolute;top:-9px;right:-3px;width:16px;height:16px;border-radius:50%;background:var(--fg);color:var(--bg);font:800 12px/16px sans-serif}
+@keyframes blink{50%{outline-color:transparent}}
+:root[data-theme=light] body:not(.camera){background:
+ linear-gradient(135deg,transparent 58px,#e0182d 58px 80px,transparent 80px 94px,#e0182d99 94px 112px,transparent 112px) top left/230px 230px no-repeat,
+ linear-gradient(315deg,transparent 58px,#e0182d 58px 80px,transparent 80px 94px,#e0182d99 94px 112px,transparent 112px) bottom right/230px 230px no-repeat,
+ #f4f4f2;background-attachment:fixed}
+:root[data-theme=light] body:not(.camera) header{background:transparent;border-color:transparent}
+header #list:is(div){position:fixed;inset:0;width:auto;max-height:none;border:0;border-radius:0;background:var(--bg,#141519);padding:calc(14px + env(safe-area-inset-top,0px)) 14px 24px;z-index:50;animation:none}
+#list[hidden]{display:none!important}
+#list .bar{display:flex;align-items:center;gap:8px}
+#list .bar b{flex:1;font-size:1.2rem}
+#list .bar button{padding:0 16px;font-family:var(--sf)}
+#list .bar .del{background:var(--y);color:#fff}
 </style>
 </head>
 <body>
@@ -662,11 +677,15 @@ async function autoScan(mine){
 let hist=[],at=0;
 try{hist=JSON.parse(localStorage.getItem('hist'))||[];at=Math.min(Number(localStorage.getItem('at'))||0,Math.max(0,hist.length-1))}catch(e){}
 function saveHist(){pref('hist',JSON.stringify(hist));pref('at',at);nav()}
-function nav(){$('hist').hidden=!hist.length;$('pos').textContent=(at+1)+' / '+hist.length;$('prev').disabled=at<=0;$('next').disabled=at>=hist.length-1}
-const entry=()=>({t:$('txt').value,c:cur,safe:!$('paper').hidden});
+function nav(){
+  const base=Math.max(0,hist.length-5);$('hist').hidden=!hist.length;
+  $('pos').textContent=at>=base?(at-base+1)+' / '+(hist.length-base):'من الهيستوري';
+  $('prev').disabled=at<=base;$('next').disabled=at>=hist.length-1;
+}
+const entry=()=>({d:Date.now(),t:$('txt').value,c:cur,safe:!$('paper').hidden});
 function remember(){
   const e=entry();if(!e.t||!e.safe)return;
-  hist=[...hist.filter(h=>h.t!==e.t),e].slice(-10);at=hist.length-1;saveHist();
+  hist=[...hist.filter(h=>h.t!==e.t),e].slice(-30);at=hist.length-1;saveHist();
 }
 function restore(){
   const h=hist[at];if(!h)return;
@@ -680,6 +699,50 @@ const sync=()=>{const e=entry();if(!e.t||!e.safe)return;if(hist[at]&&near(hist[a
 for(const [id,ev] of [['ok','click'],['chars','click'],['txt','change']])$(id).addEventListener(ev,sync);
 // الأكواد بتنزل تحت بعض (آخر 5)، واللي تدوس عليه يتفتح
 // قايمة كل الأكواد المحفوظة، الأحدث فوق
+// ألوان الخانات حسب نوع الكود
+const BIN={A:'#fff',B:'#1b8f43',C:'#7b3fc4',D:'#ffd21f',E:'#38bdf8',F:'#e11d2e',G:'#f5821f',H:'#ff6fae',I:'#6b7a2a',J:'#39ff14',K:'#e11d2e',L:'#ff6fae',M:'#6b7a2a',N:'#123a8c'};
+function paint(){
+  const b=[...$('chars').children],t=b.map(e=>e.textContent).join('');
+  let from=0,to=0,c='';
+  if(/^LPN/.test(t)){to=5;c='#9b30d0'}
+  else if(/^B0/.test(t)){to=2;c=BIN.B}
+  else if(/^X00/.test(t)){to=3;c=BIN.D}
+  else if(/^[PFR]-[1-5]-[A-Z]\d{3}[A-Z]\d{3}$/.test(t)){from=t.length-4;to=t.length;c=BIN[t[from]]||''}
+  b.forEach((e,i)=>{
+    const on=c&&i>=from&&i<to;
+    e.style.background=on?c:'';
+    e.style.color=on?(['#fff','#ffd21f','#38bdf8','#f5821f','#ff6fae','#39ff14'].includes(c)?'#111':'#fff'):'';
+    e.style.boxShadow=on&&c==='#fff'?'inset 0 0 0 2px #888':'';
+  });
+}
+new MutationObserver(paint).observe($('chars'),{childList:true,subtree:true,characterData:true});
+// الهيستوري بيتمسح لوحده بعد 8 ساعات
+function expire(){
+  const now=Date.now(),n=hist.length;hist.forEach(h=>h.d=h.d||now);
+  hist=hist.filter(h=>now-h.d<8*36e5);
+  if(hist.length!==n){at=Math.max(0,hist.length-1);saveHist();if(!hist.length){cur=[];show();$('txt').value='';draw()}else restore()}
+}
+function openPage(){
+  expire();const box=$('list');box.textContent='';
+  const bar=document.createElement('div');bar.className='bar';
+  const mk=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+  const del=mk('button','🗑 امسح الكل','del'),x=mk('button','✕');del.type=x.type='button';
+  x.onclick=closeList;
+  del.onclick=e=>{
+    e.stopPropagation();
+    if(!del.dataset.sure){del.dataset.sure=1;del.textContent='متأكد؟ دوس تاني';return}
+    hist=[];at=0;saveHist();cur=[];show();$('txt').value='';draw();openPage();
+  };
+  bar.append(mk('b','الهيستوري'),del,x);box.append(bar);
+  if(!hist.length)box.append(mk('p','لسه مفيش أكواد'));
+  for(let i=hist.length-1;i>=0;i--){
+    const b=mk('button',hist[i].t);b.type='button';b.setAttribute('aria-current',String(i===at));
+    b.onclick=()=>{closeList();if(document.body.classList.contains('loading'))return;at=i;pref('at',at);restore();$('msg').textContent=''};
+    box.append(b);
+  }
+  box.hidden=false;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)expire()});
 const LISTS=[['list','listBtn'],['camPop','camList']];
 function closeList(){for(const [l,b] of LISTS){$(l).hidden=true;$(b).setAttribute('aria-expanded','false')}}
 for(const [l,btn] of LISTS)$(btn).onclick=()=>{
@@ -694,6 +757,8 @@ for(const [l,btn] of LISTS)$(btn).onclick=()=>{
   box.hidden=false;$(btn).setAttribute('aria-expanded','true');
 };
 document.addEventListener('click',e=>{if(!e.target.closest('#list,#listBtn,#camPop,#camList'))closeList()});
+$('listBtn').onclick=openPage;
+$('camList').onclick=()=>{stop();openPage()};
 const shown=new Set();
 function offer(){
   const t=$('txt').value,box=$('hit');
@@ -767,7 +832,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 const setTheme=t=>{document.documentElement.dataset.theme=t;document.querySelector('meta[name=theme-color]').content=t==='light'?'#ffffff':'#141519'};
 setTheme(pref('theme')==='light'?'light':'dark');
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';pref('theme',t);setTheme(t)};
-memo();restore();getWorker().catch(()=>{});getScanner().catch(()=>{});
+memo();expire();restore();paint();getWorker().catch(()=>{});getScanner().catch(()=>{});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
