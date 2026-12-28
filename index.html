@@ -160,6 +160,13 @@ header{z-index:20}
 @keyframes pop{from{opacity:0;transform:scale(.2)}}
 @media (prefers-reduced-motion:reduce){#list{animation:none}}
 body.camera header{visibility:hidden;z-index:auto}
+body.loading #snap::before{content:none}
+#snap{position:relative}
+body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;bottom:10px;height:3px;border-radius:3px;background:linear-gradient(#fff,#fff) right/0 100% no-repeat,#9a9a9aaa;animation:fill 5s linear forwards}
+@keyframes fill{to{background-size:100% 100%}}
+:has(>#hit){flex-wrap:wrap}
+#camMsg:not(:empty)~#hit{order:3;flex-basis:100%}
+#close{margin-inline-start:auto}
 </style>
 </head>
 <body>
@@ -518,20 +525,33 @@ $('ok').onclick=()=>{
   }
   memo();
 };
+const MAX=5000;
+let abort=null,seq=0;
 async function run(source,boxed){
+  if(abort)abort();
+  const mine=++seq;let timer,ocr=false;
+  const halt=new Promise((ok,no)=>{abort=()=>no('stop');timer={no}});
   cur=[];gl=null;show();$('txt').value='';draw();$('ok').hidden=true;
   $('paper').hidden=true;$('msg').textContent='قرّب بس شوية كده 🔍';setLoading(true);
-  const t0=Date.now();
   try{
-    const img=await source();
-    // الأول المربع، وبعده الحروف (كود المنتج)، وبعده اللوكيشن المكتوب
-    let r=await readBarcode(img,mk),partial='';
-    if(!r){
+    const work=(async()=>{
+      const img=await source();
+      // الأول المربع، وبعده الحروف (كود المنتج)، وبعده اللوكيشن المكتوب
+      let r=await readBarcode(img,mk);
+      if(r)return r;
       const w=await getWorker();
+      if(mine!==seq||!abort)return null;
+      // العداد يبدأ لما القارئ يبقى جاهز
+      ocr=true;document.body.classList.add('timing');
+      timer.id=setTimeout(()=>timer.no('time'),MAX);
       r=await readScreen(img,w,mk)||await readCode(img,w,store,mk,boxed);
-      if(!r){const l=await readLocation(img,w,mk);if(l&&l.chars)r=l;else if(l)partial=l.partial}
-    }
-    const secs=((Date.now()-t0)/1000).toFixed(1);
+      if(r)return r;
+      const l=await readLocation(img,w,mk);
+      return l&&l.chars?l:null;
+    })();
+    work.catch(()=>{});
+    const r=await Promise.race([work,halt]);
+    if(mine!==seq)return;
     if(!r){$('msg').textContent='معرفتش والله يا أخويا';restore();return}
         cur=r.chars;gl=r.gl;show();
     $('txt').value=r.text||cur.map(c=>c.opts[0]).join('');
@@ -539,10 +559,15 @@ async function run(source,boxed){
     draw();$('msg').textContent='';
     remember();
     if(boxed&&stream)offer();
-  }catch(err){restore();$('msg').textContent='معرفتش والله يا أخويا';console.warn(err)}
-  finally{setLoading(false)}
+  }catch(err){
+    // القارئ لسه شغال على الصورة القديمة: نقفله ونجهّز واحد جديد
+    if(ocr&&workerPromise){workerPromise.then(w=>w.terminate()).catch(()=>{});workerPromise=null;getWorker().catch(()=>{})}
+    if(mine!==seq)return;
+    restore();$('msg').textContent=err==='stop'?'':'معرفتش والله يا أخويا';
+  }
+  finally{clearTimeout(timer.id);if(mine===seq){abort=null;document.body.classList.remove('timing');setLoading(false)}}
 }
-function setLoading(on){document.body.classList.toggle('loading',on);$('snap').disabled=on}
+function setLoading(on){document.body.classList.toggle('loading',on)}
 $('cam').onchange=$('gal').onchange=e=>{
   const file=e.target.files[0];e.target.value='';
   if(file)stop();
@@ -554,6 +579,7 @@ let focus=[],zoom=1,backs=[];
 const HI={width:{ideal:3840},height:{ideal:2160}};
 const HOME_MSG=$('msg').textContent;
 function stop(){
+  if(abort)abort();
   $('msg').textContent='';
   $('hit').hidden=true;$('hit').textContent='';
   $('freeze').textContent='ثبتها';
@@ -569,7 +595,7 @@ $('live').onclick=async()=>{
   stop();const mine=session;
   // نفتح شاشة الكاميرا على طول، ولو المستخدم قفلها قبل ما تشتغل نوقف البث
   document.body.classList.add('camera');$('view').hidden=false;
-  $('msg').textContent='بفتحها…';
+  $('msg').textContent='بفتحها…';$('snap').hidden=false;
   try{
     const size={width:{ideal:1920},height:{ideal:1080}},id=pref('camId');
     const open=v=>navigator.mediaDevices.getUserMedia({video:{...v,...size}});
@@ -706,7 +732,8 @@ $('freeze').onclick=()=>{
   else{v.pause();$('freeze').textContent='فكها';$('snap').onclick()}
 };
 $('snap').onclick=async()=>{
-  const v=$('vid');if(busy||!v.videoWidth)return;busy=true;
+  const v=$('vid');if(busy){if(abort)abort();return}
+  if(!v.videoWidth)return;busy=true;
   // نحوّل مكان المربع على الشاشة لمكانه في صورة الكاميرا
   const r=v.getBoundingClientRect(),f=$('frame').getBoundingClientRect();
   const k=Math.min(r.width/v.videoWidth,r.height/v.videoHeight);
