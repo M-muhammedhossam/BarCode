@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141519">
-<title>صوّر واسكان</title>
+<title>UN_Rejected</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;700&family=Inter:wght@400;700;800&display=swap">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="app-192.png">
+<link rel="icon" href="app-192.png">
 <style>
 :root{color-scheme:dark;--bg:#141519;--panel:#1f2127;--raised:#2b2e36;--fg:#f3f3ef;--muted:#a8abb4;--y:#cd102f;--ink:#fff;
 --sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
@@ -170,6 +173,12 @@ body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;botto
 #hit button.go{animation:fly .45s ease-in forwards}
 @keyframes fly{to{transform:translate(-42vw,-58px) scale(.1);opacity:0}}
 @media (prefers-reduced-motion:reduce){#hit button.go{animation-duration:.01s}}
+/* خطوط حمرا في الأركان زي التصميم */
+:root:not([data-theme=light]) body:not(.camera){background:
+ linear-gradient(135deg,transparent 58px,#e0182d 58px 80px,transparent 80px 94px,#e0182d99 94px 112px,transparent 112px) top left/230px 230px no-repeat,
+ linear-gradient(315deg,transparent 58px,#e0182d 58px 80px,transparent 80px 94px,#e0182d99 94px 112px,transparent 112px) bottom right/230px 230px no-repeat,
+ linear-gradient(90deg,#3a0a10,#121318 22% 78%,#3a0a10);background-attachment:fixed}
+:root:not([data-theme=light]) body:not(.camera) header{background:transparent;border-color:transparent}
 </style>
 </head>
 <body>
@@ -217,7 +226,7 @@ body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;botto
 </div>
 <div id="cam-dock" class="dock">
 <label class="side" for="gal"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>المعرض</label>
-<button id="snap" type="button" class="main" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg>اسكان</button>
+<button id="snap" type="button" class="main" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg>جاي أهو...</button>
 <button id="freeze" type="button" class="main">ثبتها</button>
 <div class="slot"><button id="torch" type="button" class="side" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></svg>الفلاش</button></div>
 </div>
@@ -563,7 +572,7 @@ async function run(source,boxed){
     $('ok').hidden=!cur.length;
     draw();$('msg').textContent='';
     remember();
-    if(boxed&&stream)stop();
+    if(boxed&&stream)offer();
   }catch(err){
     // القارئ لسه شغال على الصورة القديمة: نقفله ونجهّز واحد جديد
     if(ocr&&workerPromise){workerPromise.then(w=>w.terminate()).catch(()=>{});workerPromise=null;getWorker().catch(()=>{})}
@@ -572,7 +581,7 @@ async function run(source,boxed){
   }
   finally{clearTimeout(timer.id);if(mine===seq){abort=null;document.body.classList.remove('timing');setLoading(false)}}
 }
-function setLoading(on){document.body.classList.toggle('loading',on);$('snap').lastChild.textContent=on?'جاي أهو...':'اسكان'}
+function setLoading(on){document.body.classList.toggle('loading',on)}
 $('cam').onchange=$('gal').onchange=e=>{
   const file=e.target.files[0];e.target.value='';
   if(file)stop();
@@ -759,6 +768,7 @@ const setTheme=t=>{document.documentElement.dataset.theme=t;document.querySelect
 setTheme(pref('theme')==='light'?'light':'dark');
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';pref('theme',t);setTheme(t)};
 memo();restore();getWorker().catch(()=>{});getScanner().catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
