@@ -420,6 +420,91 @@ async function readScreen(img,worker,mk){
   }
   return null;
 }
+// ===== أكواد الشغل: ريبن، أوفر، شوت، باك، كولكت، TS، SP =====
+// D رقم، L حرف كابيتال، X رقم أو حرف صغير
+const FAM=[['tsPSOBREBIN',['DD']],['chMZOVG',['DD','D']],['chPSMZW0',['DLDD','DLD']],['chPSMAINW0',['DLDD','DLD']],
+  ['tspsOBMZColl',['DD']],['tspsMS',['DDD']],['spEg',['DDDDDDDD']],['tsX',['DXXXXXXX']]];
+const fold=s=>s.toLowerCase().replace(/[oqga]/g,'0').replace(/f/g,'e').replace(/[il|]/g,'1').replace(/s/g,'5').replace(/z/g,'2').replace(/b/g,'8');
+function famParse(line){
+  const t=line.replace(/[^A-Za-z0-9|]/g,''),f=fold(t);
+  for(const [pre,shapes] of FAM){
+    const p=fold(pre);
+    for(let i=0;i+p.length<t.length;i++){
+      let miss=0;for(let k=0;k<p.length;k++)if(f[i+k]!==p[k])miss++;
+      if(miss>(p.length>=4?1:0))continue;
+      const rest=t.slice(i+p.length);
+      for(const sh of shapes){
+        // الذيل لازم يبقى بالطول بالظبط، ومسموح بحرف زيادة من الزبالة
+        if(rest.length<sh.length||rest.length>sh.length+(sh.length>2?1:0))continue;
+        const out=[...sh].map((s,k)=>{const c=rest[k];
+          if(s==='D')return /\d/.test(c)?c:TO_D[c.toUpperCase()];
+          if(s==='L')return /[A-Za-z]/.test(c)?c.toUpperCase():TO_L[c];
+          return /[a-z0-9]/i.test(c)?c.toLowerCase():null});
+        if(!out.every(Boolean))continue;
+        const code=pre+out.join('');
+        if(pre==='chMZOVG'&&!/VG([1-9]|10)$/.test(code))continue;
+        if(pre==='tspsMS'&&out[1]!=='0')continue;
+        return {code,fixed:pre.length,score:miss};
+      }
+    }
+  }
+  return null;
+}
+function turned(img,mk){const c=mk(img.width,img.height),g=c.getContext('2d');g.translate(c.width,c.height);g.rotate(Math.PI);g.drawImage(img,0,0);return c}
+// رمادي من القناة الحمرا (اللينك الأزرق يفضل غامق) + تنعيم يمسح خطوط الشاشة
+function prep(img,mk,H,r,otsu){
+  const k=H/img.height,w=Math.round(img.width*k),h=Math.round(H),P=20,c=mk(w+P*2,h+P*2),g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,w,h);
+  const d=g.getImageData(0,0,w,h),p=d.data;let a=new Float32Array(w*h),b=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)a[i]=p[i*4];
+  for(let n=0;n<(r?3:0);n++)for(const [dx,dy] of [[1,0],[0,1]]){
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let t=0;for(let q=-r;q<=r;q++){
+      const X=Math.min(w-1,Math.max(0,x+q*dx)),Y=Math.min(h-1,Math.max(0,y+q*dy));t+=a[Y*w+X]}b[y*w+x]=t/(2*r+1)}
+    [a,b]=[b,a];
+  }
+  const hist=new Array(256).fill(0);for(let i=0;i<w*h;i++)hist[a[i]|0]++;
+  const at=q=>{let n=0;for(let v=0;v<256;v++){n+=hist[v];if(n>=q*w*h)return v}return 255};
+  const lo=at(.02),hi=at(.7);
+  for(let i=0;i<w*h;i++){let v=(a[i]-lo)*255/Math.max(1,hi-lo);if(otsu)v=v>140?255:0;p[i*4]=p[i*4+1]=p[i*4+2]=v}
+  // شيل خط اللينك اللي تحت الكلام
+  for(let y=h>>1;y<h;y++){let n=0;for(let x=0;x<w;x++)if(p[(y*w+x)*4]<130)n++;if(n>w*.55)for(let x=0;x<w;x++){const i=(y*w+x)*4;p[i]=p[i+1]=p[i+2]=255}}
+  g.clearRect(0,0,w,h);g.putImageData(d,0,0);const o=mk(c.width,c.height),q=o.getContext('2d');
+  q.fillStyle='#fff';q.fillRect(0,0,o.width,o.height);q.drawImage(c,0,0,w,h,P,P,w,h);return o;
+}
+async function readWork(img,worker,mk,ms=12000){
+  const WL='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',end=Date.now()+ms,seen=[];
+  await worker.setParameters({tessedit_char_whitelist:WL+'abcdefghijklmnopqrstuvwxyz'});
+  try{
+    const up=[img,turned(img,mk)];
+    // كل محاولة: [ارتفاع الصورة، تنعيم، أبيض وأسود، وضع القراءة]
+    let side=null;
+    for(const [H,r,otsu,psm] of [[220,1,false,'6'],[100,2,false,'7'],[150,2,false,'7'],[220,3,false,'7'],[100,1,false,'7'],[100,3,false,'7'],[300,2,true,'6']]){
+      for(const src of up){
+        if(Date.now()>end)break;
+        if(side&&src!==side)continue;
+        const pic=prep(src,mk,H,r,otsu);
+        await worker.setParameters({tessedit_pageseg_mode:psm});
+        const {data}=await worker.recognize(pic);
+        for(const l of data.lines){const h=famParse(l.text);if(h){seen.push(h);side=src;break}}
+      }
+      const n={};seen.forEach(h=>n[h.code]=(n[h.code]||0)+1);
+      if(Object.values(n).some(v=>v>=3)||Date.now()>end)break;
+    }
+  }finally{await worker.setParameters({tessedit_char_whitelist:WL})}
+  if(!seen.length)return null;
+  // الأول أكتر نوع وطول اتكرروا، وبعدين كل حرف لوحده بالأغلبية
+  const key=h=>h.code.slice(0,h.fixed)+':'+h.code.length,n={};seen.forEach(h=>n[key(h)]=(n[key(h)]||0)+1-h.score*.3);
+  const top=Object.keys(n).sort((a,b)=>n[b]-n[a])[0],same=seen.filter(h=>key(h)===top),fixed=same[0].fixed;
+  const best=[...same[0].code].map((_,i)=>{const v={};same.forEach(h=>v[h.code[i]]=(v[h.code[i]]||0)+1);return Object.keys(v).sort((a,b)=>v[b]-v[a])[0]}).join('');
+  const chars=[...best].map((c,i)=>{
+    const v={};same.forEach(h=>v[h.code[i]]=(v[h.code[i]]||0)+1);
+    const opts=[c,...Object.keys(v).filter(x=>x!==c).sort((a,b)=>v[b]-v[a])];
+    // حروف TS العشوائية اللي شبه بعض بتتعلم دايماً
+    const risky=i>=fixed&&best.startsWith('tsX')&&/[0oqg19li5s2z8buv]/.test(c);
+    return {opts,doubt:i>=fixed&&(opts.length>1||same.length<2||risky)};
+  });
+  return {chars,gl:null,review:true};
+}
 // أعلى قناة لون: الخلفية الملونة (أزرق/برتقالي/أصفر) تبقى فاتحة والكتابة تفضل سودا
 // scratch: 1 يشيل خدوش سودا رفيعة، -1 يقفل خدوش بيضا قاطعة الحروف
 function vline(a,W,H,r,pick){const b=new Uint8ClampedArray(a.length);
@@ -566,7 +651,7 @@ function show(){
   });
 }
 $('txt').oninput=()=>{
-  const el=$('txt'),a=el.selectionStart,b=el.selectionEnd;if(!/^(ch|ts|rb|re)/.test(el.value))el.value=el.value.toUpperCase();el.setSelectionRange(a,b);
+  const el=$('txt'),a=el.selectionStart,b=el.selectionEnd;if(!/^(ch|ts|rb|re|sp)/.test(el.value))el.value=el.value.toUpperCase();el.setSelectionRange(a,b);
   const v=el.value.trim();cur=v.length>16?[]:[...v].map(ch=>({opts:[ch],doubt:false}));
   show();$('ok').hidden=true;draw();
 };
@@ -580,7 +665,7 @@ $('ok').onclick=()=>{
   }
   memo();
 };
-const MAX=5000;
+const MAX=25000;
 let abort=null,seq=0;
 async function run(source,boxed){
   if(abort)abort();
@@ -599,7 +684,7 @@ async function run(source,boxed){
       // العداد يبدأ لما القارئ يبقى جاهز
       ocr=true;document.body.classList.add('timing');
       timer.id=setTimeout(()=>timer.no('time'),MAX);
-      r=await readScreen(img,w,mk)||await readCode(img,w,store,mk,boxed);
+      r=await readScreen(img,w,mk)||await readWork(img,w,mk,3000)||await readCode(img,w,store,mk,boxed)||await readWork(img,w,mk);
       if(r)return r;
       const l=await readLocation(img,w,mk);
       return l&&l.chars?l:null;
