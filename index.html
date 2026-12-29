@@ -256,7 +256,7 @@ html[lang=en] :is(button,p,b){unicode-bidi:plaintext}
 <button id="close" type="button" aria-label="اقفل الكاميرا"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 <p id="camMsg" aria-live="polite"></p>
 <div id="hit" hidden></div>
-<button type="button" id="camList" aria-label="كل الأكواد" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<button type="button" id="camList" aria-label="الهيستوري" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5M12 7v5l3.500 2"/></svg></button>
 <div id="camPop" hidden></div>
 </div>
 <div id="lensbar" hidden>
@@ -697,7 +697,7 @@ async function run(source,boxed){
     $('txt').value=r.text||cur.map(c=>c.opts[0]).join('');
     $('ok').hidden=!cur.length;
     draw();$('msg').textContent='';
-    remember();
+    remember();lastOK=true;
     if(boxed&&stream)offer();
   }catch(err){
     // القارئ لسه شغال على الصورة القديمة: نقفله ونجهّز واحد جديد
@@ -872,7 +872,6 @@ document.addEventListener('click',e=>{if(!e.target.closest('#list,#listBtn,#camP
 $('listBtn').onclick=openShop;
 // دوسة برّه الدكان بتقفله بس
 document.addEventListener('click',e=>{if(!$('list').hidden&&!e.target.closest('#list,#listBtn,#camList')){e.preventDefault();e.stopPropagation();closeList()}},true);
-$('camList').onclick=()=>{stop();openShop()};
 const shown=new Set();
 function offer(){
   const t=$('txt').value,box=$('hit');
@@ -882,8 +881,8 @@ function offer(){
   const b=document.createElement('button');b.type='button';b.textContent=t;
   b.onclick=()=>{stop();const i=hist.findIndex(h=>h.t===t);if(i>=0){at=i;pref('at',at);restore()}};
   box.append(b);box.hidden=false;
-  setTimeout(()=>b.classList.add('go'),1000);
-  setTimeout(()=>{b.remove();if(!box.children.length)box.hidden=true},1500);
+  setTimeout(()=>b.classList.add('go'),1500);
+  setTimeout(()=>{b.remove();if(!box.children.length)box.hidden=true},2000);
 }
 function found(r){
   cur=r.chars;gl=null;show();$('txt').value=r.text;draw();$('ok').hidden=true;
@@ -925,11 +924,24 @@ $('torch').onclick=async()=>{
 };
 // رسالة الحالة تظهر كمان فوق الكاميرا
 new MutationObserver(()=>$('camMsg').textContent=$('msg').textContent).observe($('msg'),{childList:true,characterData:true,subtree:true});
+let lastOK=false;
+async function sharpest(v,x,y,w,h,c){
+  if(v.paused)return c;
+  let best=c,top=-1;
+  for(let n=0;n<6;n++){
+    const t=mk(c.width,c.height),g=t.getContext('2d',{willReadFrequently:true});g.drawImage(v,x,y,w,h,0,0,t.width,t.height);
+    const d=g.getImageData(0,0,t.width,t.height).data;let sum=0;
+    for(let i=4;i<d.length;i+=8){const q=d[i+1]-d[i-3];sum+=q*q}
+    if(sum>top){top=sum;best=t}
+    await new Promise(r=>setTimeout(r,70));
+  }
+  return best;
+}
 // تثبيت الصورة عشان القراية تبقى من لقطة ثابتة
 $('freeze').onclick=()=>{
   const v=$('vid');if(busy||!v.videoWidth)return;
   if(v.paused){v.play();$('freeze').textContent='ثبتها';$('msg').textContent=''}
-  else{v.pause();$('freeze').textContent='فكها';$('snap').onclick()}
+  else{$('freeze').textContent='فكها';setTimeout(()=>{if(stream){v.pause();$('snap').onclick()}},450)}
 };
 $('snap').onclick=async()=>{
   const v=$('vid');if(busy){if(abort)abort();return}
@@ -940,7 +952,9 @@ $('snap').onclick=async()=>{
   const x=(f.left-r.left+(v.videoWidth*k-r.width)/2)/k,y=(f.top-r.top+(v.videoHeight*k-r.height)/2)/k;
   const w=f.width/k,h=f.height/k,c=mk(Math.round(w),Math.round(h));
   c.getContext('2d').drawImage(v,x,y,w,h,0,0,c.width,c.height);
-  await run(()=>c,true);busy=false;
+  lastOK=false;const best=await sharpest(v,x,y,w,h,c);
+  await run(()=>best,true);busy=false;
+  if(lastOK&&stream)stop();
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 const setTheme=t=>{document.documentElement.dataset.theme=t;document.querySelector('meta[name=theme-color]').content=t==='light'?'#ffffff':'#141519'};
@@ -995,12 +1009,12 @@ function openShop(){
   const row=(...b)=>{const r=el('div','','row');r.dir='ltr';r.append(...b);return r};
   box.append(btn('الهيستوري',openPage),
     row(...['B0','X00','LPN'].map(c=>btn(c,()=>typeMain(c)))),
-    open(COLLECT),open(PACK),open(STATION),open(OVER),btn('أكتر',openMore,'view-all'));
+    open(COLLECT),open(PACK),open(STATION),open(OVER),btn('CH MZ',()=>openForm(SHOOTS[0],openShop)),btn('أكتر',openMore,'view-all'));
   box.append(btn(lang==='en'?'ع':'EN',()=>{setLang(lang==='en'?'ar':'en');openShop()},'lang'));
 }
 function openMore(){
   const box=page('أكتر',openShop);
-  for(const it of [...SHOOTS,['ريبن']])box.append(btn(it[0],it[1]?()=>openForm(it,openMore):openRibbon));
+  for(const it of [SHOOTS[1],['ريبن']])box.append(btn(it[0],it[1]?()=>openForm(it,openMore):openRibbon));
 }
 function openRibbon(){
   const box=page('ريبن',openMore);
