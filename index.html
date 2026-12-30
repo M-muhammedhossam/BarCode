@@ -446,7 +446,7 @@ async function readAny(img,worker,mk,quick){
 }
 // صورة من المعرض: كل الأكواد اللي فيها
 async function readAll(img,worker,mk){
-  const found=new Map();
+  const found=new Map();let lines=[];
   const add=t=>{t=t.replace(/[_-].?$/,'').replace(/^([BX])O(?=[A-Z0-9]{8}$)/,'$10');const h=famParse(t),u=t.toUpperCase(),known=h?h.code:RE.test(u)?u:LOC.test(u)?u:null;
     if(known)found.set(known,true);else if(/^[A-Za-z0-9_-]{5,24}$/.test(t)&&/\d/.test(t)&&/[A-Za-z]|\d{8}/.test(t)&&!found.has(t))found.set(t,false)};
   try{const scan=await getScanner();(await scan(img)).forEach(t=>found.set(t.trim(),true))}catch(e){}
@@ -454,10 +454,13 @@ async function readAll(img,worker,mk){
   await worker.setParameters({tessedit_char_whitelist:WL+'abcdefghijklmnopqrstuvwxyz-_',tessedit_pageseg_mode:'11'});
   try{
     const k=Math.min(2,2400/Math.max(img.width,img.height));
-    const {data}=await worker.recognize(prep(img,mk,Math.round(img.height*k),0,false));
+    const H=Math.round(img.height*k),z=H/img.height,{data}=await worker.recognize(prep(img,mk,H,0,false));
+    // أماكن السطور اللي شكلها كود، الأكبر خط الأول
+    lines=data.lines.filter(l=>/\d/.test(l.text)&&l.text.trim().length>=5).map(l=>{const b=l.bbox,x0=(b.x0-20)/z,y0=(b.y0-20)/z,w=(b.x1-b.x0)/z,h=(b.y1-b.y0)/z,m=h*.35;
+      const side=h*1.2,x=Math.max(0,x0-side),y=Math.max(0,y0-m);return {x,y,w:Math.min(img.width-x,w+side*2),h:Math.min(img.height-y,h+m*2)}}).filter(b=>b.w>20&&b.h>8).sort((a,b)=>b.h-a.h);
     for(const l of data.lines)for(const t of l.text.split(/\s+/))add(t);
   }finally{await worker.setParameters({tessedit_char_whitelist:WL})}
-  return [...found].slice(0,60).map(([t,known])=>({t,known}));
+  return Object.assign([...found].slice(0,60).map(([t,known])=>({t,known})),{lines});
 }
 // ===== أكواد الشغل: ريبن، أوفر، شوت، باك، كولكت، TS، SP =====
 // D رقم، L حرف كابيتال، X رقم أو حرف صغير
@@ -519,7 +522,9 @@ function turned(img,mk){const c=mk(img.width,img.height),g=c.getContext('2d');g.
 // رمادي من القناة الحمرا (اللينك الأزرق يفضل غامق) + تنعيم يمسح خطوط الشاشة
 function prep(img,mk,H,r,otsu){
   const k=H/img.height,w=Math.round(img.width*k),h=Math.round(H),P=20,c=mk(w+P*2,h+P*2),g=c.getContext('2d');
-  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,w,h);
+  let src=img;
+  while(src.height>h*2){const t=mk(Math.round(src.width/2),Math.round(src.height/2));t.getContext('2d').drawImage(src,0,0,t.width,t.height);src=t}
+  g.imageSmoothingQuality='high';g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,w,h);
   const d=g.getImageData(0,0,w,h),p=d.data;let a=new Float32Array(w*h),b=new Float32Array(w*h);
   for(let i=0;i<w*h;i++)a[i]=p[i*4];
   for(let n=0;n<(r?3:0);n++)for(const [dx,dy] of [[1,0],[0,1]]){
@@ -764,7 +769,16 @@ async function run(source,boxed){
       // العداد يبدأ لما القارئ يبقى جاهز
       ocr=true;document.body.classList.add('timing');
       timer.id=setTimeout(()=>timer.no('time'),MAX);
-      if(!boxed){const list=await readAll(img,w,mk);if(list.length>1)return {list}}
+      if(!boxed){
+        const list=await readAll(img,w,mk);if(list.length>1)return {list};
+        // صورة فيها كود واحد: نقص سطره ونقراه لوحده
+        for(const b of list.lines.slice(0,3)){
+          const c=mk(Math.round(b.w),Math.round(b.h));c.getContext('2d').drawImage(img,b.x,b.y,b.w,b.h,0,0,c.width,c.height);
+          await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'});
+          const hit=await readWork(c,w,mk,6000)||await readCode(c,w,store,mk,true);
+          if(hit)return hit;
+        }
+      }
       r=await readScreen(img,w,mk)||await readWork(img,w,mk,3000)||await readCode(img,w,store,mk,boxed)||await readAny(img,w,mk,true)||await readWork(img,w,mk,7000);
       if(r)return r;
       const l=await readLocation(img,w,mk);
