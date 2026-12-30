@@ -180,8 +180,8 @@ body.timing #snap::after{content:"";position:absolute;left:14px;right:12px;botto
  linear-gradient(90deg,#3a0a10,#121318 22% 78%,#3a0a10);background-attachment:fixed}
 :root:not([data-theme=light]) body:not(.camera) header{background:transparent;border-color:transparent}
 .ch{position:relative}
-.ch.doubt{outline:3px dashed var(--fg);outline-offset:-1px;animation:blink 1s infinite}
-.ch.doubt::after{content:"؟";position:absolute;top:-9px;right:-3px;width:16px;height:16px;border-radius:50%;background:var(--fg);color:var(--bg);font:800 12px/16px sans-serif}
+.ch.doubt{outline:2px dashed var(--fg);outline-offset:-2px}
+.ch.doubt::after{content:"؟";position:absolute;top:-8px;right:-3px;width:14px;height:14px;border-radius:50%;background:var(--fg);color:var(--bg);font:800 10px/14px sans-serif}
 @keyframes blink{50%{outline-color:transparent}}
 :root[data-theme=light] body:not(.camera){background:
  linear-gradient(135deg,transparent 58px,#e0182d 58px 80px,transparent 80px 94px,#e0182d99 94px 112px,transparent 112px) top left/230px 230px no-repeat,
@@ -192,7 +192,8 @@ header #list:is(div){position:fixed;inset:calc(8px + var(--st)) 8px auto;margin:
 #list[hidden]{display:none!important}
 header #list:is(div){background:#000;border-color:#333;gap:5px;padding:8px;animation:drop .18s ease-out}
 @keyframes drop{from{opacity:0;transform:translateY(-16px)}}
-#list button{min-height:42px;background:#000;color:#fff;border:1px solid #2c2c2e;font-size:.95rem;-webkit-tap-highlight-color:transparent}
+#list{overflow-y:auto}
+#list button{flex:none;min-height:42px;background:#000;color:#fff;border:1px solid #2c2c2e;font-size:.95rem;-webkit-tap-highlight-color:transparent}
 #list button:active{background:#c8102e;border-color:#c8102e}
 #list .bar b,#list .code{color:#fff}
 #list .code input{background:#000;color:#fff}
@@ -420,6 +421,44 @@ async function readScreen(img,worker,mk){
   }
   return null;
 }
+// أي كلام تاني: يتعرض للمراجعة، ومفيش باركود غير بعد التأكيد
+function quarter(img,mk,d){const c=mk(img.height,img.width),g=c.getContext('2d');g.translate(c.width/2,c.height/2);g.rotate(d*Math.PI/2);g.drawImage(img,-img.width/2,-img.height/2);return c}
+// quick: محاولة واحدة، ومترجعش غير لو واثقة ومش من أكواد الشغل
+async function readAny(img,worker,mk,quick){
+  const WL='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',end=Date.now()+9000;let best=null;
+  await worker.setParameters({tessedit_char_whitelist:WL+'abcdefghijklmnopqrstuvwxyz-_'});
+  try{
+    const sides=[img,turned(img,mk)];if(!quick)sides.push(quarter(img,mk,1),quarter(img,mk,-1));
+    const sizes=quick?[[150,1,'6']]:[[220,1,'6'],[120,2,'7']];
+    for(const [H,r,psm] of sizes)for(const src of sides){
+      if(Date.now()>end||(best&&best.conf>=80))break;
+      await worker.setParameters({tessedit_pageseg_mode:psm});
+      const pic=prep(src,mk,Math.min(H,Math.round(1400*src.height/src.width)),r,false),{data}=await worker.recognize(pic);
+      for(const l of data.lines){
+        const t=l.text.replace(/[^A-Za-z0-9_ -]/g,'').replace(/\s+/g,' ').replace(/^[ _-]+|[ _-]+$/g,'');
+        const score=l.confidence-30*Math.abs((l.bbox.y0+l.bbox.y1)/2/pic.height-.5);
+        if(t.length>=4&&t.length<=24&&l.confidence>=55&&(!best||score>best.score))best={t,score,conf:l.confidence};
+      }
+    }
+  }finally{await worker.setParameters({tessedit_char_whitelist:WL})}
+  if(!best||(quick&&(best.conf<80||famParse(best.t)||partParse({text:best.t})||!/\d/.test(best.t))))return null;
+  return {chars:best.t.length>16?[]:[...best.t].map(c=>({opts:[c],doubt:false})),text:best.t,gl:null,review:true,unknown:true};
+}
+// صورة من المعرض: كل الأكواد اللي فيها
+async function readAll(img,worker,mk){
+  const found=new Map();
+  const add=t=>{t=t.replace(/[_-].?$/,'').replace(/^([BX])O(?=[A-Z0-9]{8}$)/,'$10');const h=famParse(t),u=t.toUpperCase(),known=h?h.code:RE.test(u)?u:LOC.test(u)?u:null;
+    if(known)found.set(known,true);else if(/^[A-Za-z0-9_-]{5,24}$/.test(t)&&/\d/.test(t)&&/[A-Za-z]|\d{8}/.test(t)&&!found.has(t))found.set(t,false)};
+  try{const scan=await getScanner();(await scan(img)).forEach(t=>found.set(t.trim(),true))}catch(e){}
+  const WL='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  await worker.setParameters({tessedit_char_whitelist:WL+'abcdefghijklmnopqrstuvwxyz-_',tessedit_pageseg_mode:'11'});
+  try{
+    const k=Math.min(2,2400/Math.max(img.width,img.height));
+    const {data}=await worker.recognize(prep(img,mk,Math.round(img.height*k),0,false));
+    for(const l of data.lines)for(const t of l.text.split(/\s+/))add(t);
+  }finally{await worker.setParameters({tessedit_char_whitelist:WL})}
+  return [...found].slice(0,60).map(([t,known])=>({t,known}));
+}
 // ===== أكواد الشغل: ريبن، أوفر، شوت، باك، كولكت، TS، SP =====
 // D رقم، L حرف كابيتال، X رقم أو حرف صغير
 const FAM=[['tsPSOBREBIN',['DD']],['chMZOVG',['DD','D']],['chPSMZW0',['DLDD','DLD']],['chPSMAINW0',['DLDD','DLD']],
@@ -450,6 +489,32 @@ function famParse(line){
   }
   return null;
 }
+// البداية معروفة بس فيه حروف ناقصة: نطلّع الكود والناقص خانة فاضية (·)
+function partParse(line){
+  const sym=line.words?line.words.flatMap(w=>w.symbols||[]):[];
+  const list=(sym.length?sym:[...line.text].map(text=>({text}))).filter(c=>/^[A-Za-z0-9|]$/.test(c.text));
+  const f=fold(list.map(c=>c.text).join(''));
+  for(const [pre,shapes] of FAM){
+    const p=fold(pre),i=f.indexOf(p);if(i<0)continue;
+    const shape=pre.startsWith('chPS')?'DLD':shapes[0],rest=list.slice(i+p.length),len=shape.length;if(rest.length>len)continue;
+    // مسافة واسعة بين حرفين معناها إن فيه حرف وقع
+    const mid=c=>c.bbox?(c.bbox.x0+c.bbox.x1)/2:null,all=list.map(mid);
+    const steps=all.slice(1).map((x,k)=>x-all[k]).sort((a,b)=>a-b),pitch=steps[steps.length>>1];
+    const slot=[];let prev=list[i+p.length-1];
+    for(const c of rest){
+      if(pitch&&c.bbox)for(let g=Math.round((mid(c)-mid(prev))/pitch)-1;g>0&&slot.length<len;g--)slot.push(null);
+      slot.push(c.text);prev=c;
+    }
+    const out=[...shape].map((s,k)=>{const c=slot[k];if(!c)return '·';
+      if(s==='D')return /\d/.test(c)?c:TO_D[c.toUpperCase()]||'·';
+      if(s==='L')return /[A-Za-z]/.test(c)?c.toUpperCase():TO_L[c]||'·';
+      return /[a-z0-9]/i.test(c)?c.toLowerCase():'·'});
+    const read=out.filter(c=>c!=='·').length;
+    if(read<len/2||read===len)continue;
+    return {code:pre+out.join(''),read};
+  }
+  return null;
+}
 function turned(img,mk){const c=mk(img.width,img.height),g=c.getContext('2d');g.translate(c.width,c.height);g.rotate(Math.PI);g.drawImage(img,0,0);return c}
 // رمادي من القناة الحمرا (اللينك الأزرق يفضل غامق) + تنعيم يمسح خطوط الشاشة
 function prep(img,mk,H,r,otsu){
@@ -464,18 +529,24 @@ function prep(img,mk,H,r,otsu){
   }
   const hist=new Array(256).fill(0);for(let i=0;i<w*h;i++)hist[a[i]|0]++;
   const at=q=>{let n=0;for(let v=0;v<256;v++){n+=hist[v];if(n>=q*w*h)return v}return 255};
-  const lo=at(.02),hi=at(.7);
+  let lo=at(.02),hi=at(.7);
+  if(at(.5)<110){for(let i=0;i<w*h;i++)a[i]=255-a[i];lo=255-at(.98);hi=255-at(.3)}
   for(let i=0;i<w*h;i++){let v=(a[i]-lo)*255/Math.max(1,hi-lo);if(otsu)v=v>140?255:0;p[i*4]=p[i*4+1]=p[i*4+2]=v}
-  // شيل خط اللينك اللي تحت الكلام
-  for(let y=h>>1;y<h;y++){let n=0;for(let x=0;x<w;x++)if(p[(y*w+x)*4]<130)n++;if(n>w*.55)for(let x=0;x<w;x++){const i=(y*w+x)*4;p[i]=p[i+1]=p[i+2]=255}}
+  // شيل خط اللينك اللي تحت الكلام (خط رفيع بس، مش جسم الحروف)
+  for(let y=h>>1,from=-1;y<=h;y++){
+    let n=0;if(y<h)for(let x=0;x<w;x++)if(p[(y*w+x)*4]<130)n++;
+    if(n>w*.55){if(from<0)from=y;continue}
+    if(from>=0&&y-from<=h*.07)p.fill(255,from*w*4,y*w*4);
+    from=-1;
+  }
   g.clearRect(0,0,w,h);g.putImageData(d,0,0);const o=mk(c.width,c.height),q=o.getContext('2d');
   q.fillStyle='#fff';q.fillRect(0,0,o.width,o.height);q.drawImage(c,0,0,w,h,P,P,w,h);return o;
 }
 async function readWork(img,worker,mk,ms=12000){
-  const WL='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',end=Date.now()+ms,seen=[];
+  const WL='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',end=Date.now()+ms,seen=[];let part=null;
   await worker.setParameters({tessedit_char_whitelist:WL+'abcdefghijklmnopqrstuvwxyz'});
   try{
-    const up=[img,turned(img,mk)];
+    const up=[img,turned(img,mk),quarter(img,mk,1),quarter(img,mk,-1)];
     // كل محاولة: [ارتفاع الصورة، تنعيم، أبيض وأسود، وضع القراءة]
     let side=null;
     for(const [H,r,otsu,psm] of [[220,1,false,'6'],[100,2,false,'7'],[150,2,false,'7'],[220,3,false,'7'],[100,1,false,'7'],[100,3,false,'7'],[300,2,true,'6']]){
@@ -485,13 +556,15 @@ async function readWork(img,worker,mk,ms=12000){
         const pic=prep(src,mk,H,r,otsu);
         await worker.setParameters({tessedit_pageseg_mode:psm});
         const {data}=await worker.recognize(pic);
-        for(const l of data.lines){const h=famParse(l.text);if(h){seen.push(h);side=src;break}}
+        let hit=null;for(const l of data.lines){const h=famParse(l.text);if(!h)continue;const off=Math.abs((l.bbox.y0+l.bbox.y1)/2/pic.height-.5);if(!hit||off<hit.off){hit=h;hit.off=off}}
+        if(hit){seen.push(hit);side=src}
+        else for(const l of data.lines){const h=partParse(l);if(h&&(!part||h.read>part.read))part=h}
       }
       const n={};seen.forEach(h=>n[h.code]=(n[h.code]||0)+1);
       if(Object.values(n).some(v=>v>=3)||Date.now()>end)break;
     }
   }finally{await worker.setParameters({tessedit_char_whitelist:WL})}
-  if(!seen.length)return null;
+  if(!seen.length)return part&&ms>3000?{chars:[...part.code].map(c=>({opts:[c],doubt:c==='·'})),text:part.code,gl:null,review:true,unknown:true,partial:true}:null;
   // الأول أكتر نوع وطول اتكرروا، وبعدين كل حرف لوحده بالأغلبية
   const key=h=>h.code.slice(0,h.fixed)+':'+h.code.length,n={};seen.forEach(h=>n[key(h)]=(n[key(h)]||0)+1-h.score*.3);
   const top=Object.keys(n).sort((a,b)=>n[b]-n[a])[0],same=seen.filter(h=>key(h)===top),fixed=same[0].fixed;
@@ -631,17 +704,18 @@ function getWorker(){
 }
 function draw(){
   let code=$('txt').value.trim();if(/^(lpn|[bx][0o]|p-)/i.test(code))code=code.toUpperCase();$('paper').hidden=true;
-  if(!code)return;
+  if(!code||pending)return;
   try{JsBarcode('#bar',code,{format:'CODE128',width:3,height:130,margin:16,displayValue:false});$('paper').hidden=false}
   catch(e){$('msg').textContent='مش قادر أعمل الباركود.'}
 }
 const swaps=['0O','1I','5S','8B','6G','2Z'];
 function show(){
   $('chars').textContent='';
-  cur.forEach(c=>{
-    const b=document.createElement('button');b.textContent=c.opts[0];
+  cur.forEach((c,n)=>{
+    const b=document.createElement('button');b.textContent=c.opts[0]==='·'?'':c.opts[0];
     b.type='button';b.className=c.doubt?'ch doubt':'ch';
     b.onclick=()=>{
+      if(c.opts[0]==='·'){const t=$('txt');t.focus();t.setSelectionRange(n,n+1);return}
       const pair=swaps.find(p=>p.includes(c.opts[0]));
       if(pair)for(const x of pair)if(!c.opts.includes(x))c.opts.push(x);
       c.opts.push(c.opts.shift());c.doubt=true;
@@ -651,11 +725,13 @@ function show(){
   });
 }
 $('txt').oninput=()=>{
-  const el=$('txt'),a=el.selectionStart,b=el.selectionEnd;if(!/^(ch|ts|rb|re|sp)/.test(el.value))el.value=el.value.toUpperCase();el.setSelectionRange(a,b);
+  const el=$('txt'),a=el.selectionStart,b=el.selectionEnd;if(!pending&&!/^(ch|ts|rb|re|sp)/.test(el.value))el.value=el.value.toUpperCase();el.setSelectionRange(a,b);
   const v=el.value.trim();cur=v.length>16?[]:[...v].map(ch=>({opts:[ch],doubt:false}));
-  show();$('ok').hidden=true;draw();
+  show();$('ok').hidden=!(pending&&v);draw();
 };
 $('ok').onclick=()=>{
+  if(pending&&$('txt').value.includes('·')){$('msg').textContent='لسه فيه خانات فاضية';return}
+  if(pending){pending=false;$('msg').textContent='';draw();cur.forEach(c=>c.doubt=false);show();remember();$('ok').hidden=true;return}
   const code=$('txt').value.trim().toUpperCase();
   cur.forEach(c=>c.doubt=false);show();draw();$('ok').hidden=true;
   if(gl&&gl.length===code.length){
@@ -665,9 +741,11 @@ $('ok').onclick=()=>{
   }
   memo();
 };
-const MAX=25000;
+const MAX=40000;
 let abort=null,seq=0;
+let pending=false;
 async function run(source,boxed){
+  pending=false;
   if(abort)abort();
   const mine=++seq;let timer,ocr=false;
   const halt=new Promise((ok,no)=>{abort=()=>no('stop');timer={no}});
@@ -675,27 +753,33 @@ async function run(source,boxed){
   $('paper').hidden=true;$('msg').textContent='قرّب بس شوية كده 🔍';setLoading(true);
   try{
     const work=(async()=>{
-      const img=await source();
+      let img=await source();
+      // لقطة طويلة ورفيعة يعني الكلام بالجنب
+      if(boxed&&img.height>img.width*2)img=quarter(img,mk,-1);
       // الأول المربع، وبعده الحروف (كود المنتج)، وبعده اللوكيشن المكتوب
-      let r=await readBarcode(img,mk);
+      let r=boxed?await readBarcode(img,mk):null;
       if(r)return r;
       const w=await getWorker();
       if(mine!==seq||!abort)return null;
       // العداد يبدأ لما القارئ يبقى جاهز
       ocr=true;document.body.classList.add('timing');
       timer.id=setTimeout(()=>timer.no('time'),MAX);
-      r=await readScreen(img,w,mk)||await readWork(img,w,mk,3000)||await readCode(img,w,store,mk,boxed)||await readWork(img,w,mk);
+      if(!boxed){const list=await readAll(img,w,mk);if(list.length>1)return {list}}
+      r=await readScreen(img,w,mk)||await readWork(img,w,mk,3000)||await readCode(img,w,store,mk,boxed)||await readAny(img,w,mk,true)||await readWork(img,w,mk,7000);
       if(r)return r;
       const l=await readLocation(img,w,mk);
-      return l&&l.chars?l:null;
+      return l&&l.chars?l:await readAny(img,w,mk);
     })();
     work.catch(()=>{});
-    const r=await Promise.race([work,halt]);
+    let r=await Promise.race([work,halt]);
     if(mine!==seq)return;
+    if(!r){const b=!boxed&&await readBarcode(await source(),mk);if(b)r=b;}
     if(!r){$('msg').textContent='معرفتش والله يا أخويا';restore();return}
+    if(r.list){restore();$('msg').textContent='';showList(r.list);return}
         cur=r.chars;gl=r.gl;show();
     $('txt').value=r.text||cur.map(c=>c.opts[0]).join('');
     $('ok').hidden=!cur.length;
+    if(r.unknown){pending=true;$('ok').hidden=false;draw();$('msg').textContent=r.partial?'املا الخانات الفاضية ودوس تأكيد':'راجعه ودوس تأكيد';lastOK=true;return}
     draw();$('msg').textContent='';
     remember();lastOK=true;
     if(boxed&&stream)offer();
@@ -706,6 +790,17 @@ async function run(source,boxed){
     restore();$('msg').textContent=err==='stop'?'':'معرفتش والله يا أخويا';
   }
   finally{clearTimeout(timer.id);if(mine===seq){abort=null;document.body.classList.remove('timing');setLoading(false)}}
+}
+function showList(items){
+  const box=$('list');box.textContent='';
+  const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;if(tag==='button')e.type='button';return e};
+  const bar=el('div','');bar.className='bar';const x=el('button','✕');x.onclick=closeList;bar.append(el('b','الأكواد'),x);box.append(bar);
+  for(const it of items){const b=el('button',it.t);b.onclick=e=>{
+    e.stopPropagation();closeList();const r=asResult(it.t);
+    pending=!it.known;cur=r.chars;gl=null;show();$('txt').value=it.t;$('paper').hidden=true;draw();
+    $('ok').hidden=!pending;$('msg').textContent=pending?'راجعه ودوس تأكيد':'';if(!pending)remember();
+  };box.append(b)}
+  box.hidden=false;
 }
 function setLoading(on){document.body.classList.toggle('loading',on)}
 $('cam').onchange=$('gal').onchange=e=>{
@@ -801,7 +896,7 @@ function remember(){
 }
 function restore(){
   const h=hist[at];if(!h)return;
-  cur=h.c;gl=null;show();$('txt').value=h.t;$('paper').hidden=true;draw();$('ok').hidden=true;nav();
+  pending=false;cur=h.c;gl=null;show();$('txt').value=h.t;$('paper').hidden=true;draw();$('ok').hidden=true;nav();
 }
 function go(d){if(!hist[at+d]||document.body.classList.contains('loading'))return;at+=d;pref('at',at);restore();$('msg').textContent=''}
 $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
@@ -885,7 +980,7 @@ function offer(){
   setTimeout(()=>{b.remove();if(!box.children.length)box.hidden=true},2000);
 }
 function found(r){
-  cur=r.chars;gl=null;show();$('txt').value=r.text;draw();$('ok').hidden=true;
+  pending=false;cur=r.chars;gl=null;show();$('txt').value=r.text;draw();$('ok').hidden=true;
   $('msg').textContent='';remember();
 }
 function showZooms(track){
@@ -994,7 +1089,7 @@ const STATION=['Station','tsPSOBREBIN',[N(2)],v=>pad(v[0])];
 function typeMain(prefix){
   if(document.body.classList.contains('loading'))return;
   closeList();if(stream)stop();
-  cur=[];gl=null;show();const t=$('txt');t.value=prefix;$('paper').hidden=true;$('ok').hidden=true;$('msg').textContent='';
+  pending=false;cur=[];gl=null;show();const t=$('txt');t.value=prefix;$('paper').hidden=true;$('ok').hidden=true;$('msg').textContent='';
   t.focus();t.setSelectionRange(prefix.length,prefix.length);
 }
 function page(title,back){
@@ -1046,7 +1141,7 @@ function openForm([title,prefix,fields,join,mid],back){
 }
 function make(code){
   if(document.body.classList.contains('loading'))return;
-  const r=asResult(code);cur=r.chars;gl=null;show();$('txt').value=code;draw();$('ok').hidden=true;$('msg').textContent='';remember();
+  pending=false;const r=asResult(code);cur=r.chars;gl=null;show();$('txt').value=code;draw();$('ok').hidden=true;$('msg').textContent='';remember();
 }
 // ===== اللغة =====
 const EN={'افتحها':'Open','صوّر صورة':'Take photo','المعرض':'Gallery','الفلاش':'Flash','بدل العدسة':'Switch lens','جاي أهو...':'Read it','ثبتها':'Freeze','فكها':'Unfreeze','هو ولا لأ!!':'Is it right?!','قرّب بس شوية كده 🔍':'Move a bit closer 🔍','معرفتش والله يا أخويا':"Couldn't read it, bro",'بفتحها…':'Opening…','من الهيستوري':'From history','الدكان':'The Shop','الهيستوري':'History','🗑 امسح الكل':'🗑 Clear all','متأكد؟ دوس تاني':'Sure? Tap again','لسه مفيش أكواد':'No codes yet','رجوع':'Back','باك':'Pack','أكتر':'More','شوت MZ':'Shoot MZ','شوت Main':'Shoot Main','ريبن':'Ribbon','سلوت':'Slot','ريبن Small':'Ribbon Small','ريبن Large':'Ribbon Large','سلوت Small':'Slot Small','سلوت Large':'Slot Large','اعمل الباركود':'Make barcode'};
